@@ -1,10 +1,10 @@
 {
-  "generated_at_utc": "2026-12-09T15:16:57Z",
+  "generated_at_utc": "2026-12-10T17:16:47Z",
   "source": "github-actions daily-fundamentals",
   "n_rows": 4710,
   "n_tickers": 2367,
-  "workflow_run": "48323868928",
-  "workflow_url": "https://github.com/soumoster86/stockfundanalyzer/actions/runs/48323868928",
+  "workflow_run": "48593996179",
+  "workflow_url": "https://github.com/soumoster86/stockfundanalyzer/actions/runs/48593996179",
   "ref": "main",
   "repository": "soumoster86/stockfundanalyzer",
   "max_tickers": 0,
