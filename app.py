@@ -52,6 +52,7 @@ from ui.tabs import (
     render_watchlist,
 )
 from ui.theme import inject_global_css
+from ui.weights import seed_weight_sliders, slider_key
 
 # ---------------------------------------------------------------------------
 # Page config + auth
@@ -534,7 +535,7 @@ preset = st.sidebar.selectbox(
     [*CATEGORY_PRESETS, "Custom"],
     help="Quickly bias the score toward a style.",
 )
-base_weights = CATEGORY_PRESETS.get(preset, DEFAULT_CATEGORY_WEIGHTS)
+seed_weight_sliders(st.session_state, preset)
 
 weights = {}
 with st.sidebar.expander(
@@ -548,10 +549,9 @@ with st.sidebar.expander(
             cat,
             0.0,
             1.0,
-            float(base_weights.get(cat, DEFAULT_CATEGORY_WEIGHTS[cat])),
-            0.05,
+            step=0.05,
             disabled=(preset != "Custom"),
-            key=f"w_{cat}",
+            key=slider_key(cat),
             help=CATEGORY_TOOLTIPS.get(cat),
         )
 total_w = sum(weights.values())

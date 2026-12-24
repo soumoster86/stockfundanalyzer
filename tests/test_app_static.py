@@ -37,6 +37,7 @@ SRC_MODULES = [
 UI_PY = [
     UI / "gauges.py",
     UI / "theme.py",
+    UI / "weights.py",
     UI / "tabs" / "report.py",
     UI / "tabs" / "ranking.py",
     UI / "tabs" / "compare.py",
