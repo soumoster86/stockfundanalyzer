@@ -51,8 +51,20 @@ PIOTROSKI_LABELS = {
 }
 
 
+# Below this many evaluable tests a pass count says little, so no band is given.
+MIN_F_TESTS = 5
+
+
 def _prev(df, col, by="ticker"):
     return df.groupby(by)[col].shift(1)
+
+
+def _test_result(passed, *inputs):
+    """1/0 for pass/fail, NaN where any input is missing (not evaluable)."""
+    known = pd.Series(True, index=passed.index)
+    for s in inputs:
+        known &= s.notna()
+    return passed.astype(float).where(known)
 
 
 def compute_piotroski(df, by="ticker", date_col="date"):
@@ -79,42 +91,53 @@ def compute_piotroski(df, by="ticker", date_col="date"):
 
     # 1. positive net income
     if "net_profit" in d.columns:
-        tests["pf_positive_net_income"] = (d["net_profit"] > 0).astype(float)
+        tests["pf_positive_net_income"] = _test_result(d["net_profit"] > 0, d["net_profit"])
     # 2. positive operating cash flow
     if "operating_cash_flow" in d.columns:
-        tests["pf_positive_ocf"] = (d["operating_cash_flow"] > 0).astype(float)
+        tests["pf_positive_ocf"] = _test_result(
+            d["operating_cash_flow"] > 0, d["operating_cash_flow"])
     # 3. ROA improvement
     if has_assets and "net_profit" in d.columns:
-        tests["pf_roa_improved"] = (roa > roa_prev).astype(float)
+        tests["pf_roa_improved"] = _test_result(roa > roa_prev, roa, roa_prev)
     # 4. OCF > net income (accruals)
     if {"operating_cash_flow", "net_profit"}.issubset(d.columns):
-        tests["pf_ocf_gt_net_income"] = (d["operating_cash_flow"] > d["net_profit"]).astype(float)
+        tests["pf_ocf_gt_net_income"] = _test_result(
+            d["operating_cash_flow"] > d["net_profit"],
+            d["operating_cash_flow"], d["net_profit"])
     # 5. lower leverage (prefer total_debt, else debt_to_equity)
     lev_col = "total_debt" if "total_debt" in d.columns else (
         "debt_to_equity" if "debt_to_equity" in d.columns else None)
     if lev_col:
-        tests["pf_lower_leverage"] = (d[lev_col] < _prev(d, lev_col, by)).astype(float)
+        lev_prev = _prev(d, lev_col, by)
+        tests["pf_lower_leverage"] = _test_result(d[lev_col] < lev_prev, d[lev_col], lev_prev)
     # 6. higher current ratio
     if "current_ratio" in d.columns:
-        tests["pf_higher_current_ratio"] = (d["current_ratio"] > _prev(d, "current_ratio", by)).astype(float)
+        cr_prev = _prev(d, "current_ratio", by)
+        tests["pf_higher_current_ratio"] = _test_result(
+            d["current_ratio"] > cr_prev, d["current_ratio"], cr_prev)
     # 7. no dilution (shares not up)
     if "shares_outstanding" in d.columns:
-        tests["pf_no_dilution"] = (d["shares_outstanding"] <= _prev(d, "shares_outstanding", by)).astype(float)
+        sh_prev = _prev(d, "shares_outstanding", by)
+        tests["pf_no_dilution"] = _test_result(
+            d["shares_outstanding"] <= sh_prev, d["shares_outstanding"], sh_prev)
     # 8. higher gross margin
     if "gross_margin" in d.columns:
-        tests["pf_higher_gross_margin"] = (d["gross_margin"] > _prev(d, "gross_margin", by)).astype(float)
+        gm_prev = _prev(d, "gross_margin", by)
+        tests["pf_higher_gross_margin"] = _test_result(
+            d["gross_margin"] > gm_prev, d["gross_margin"], gm_prev)
     # 9. higher asset turnover
     if has_assets and "revenue" in d.columns:
-        tests["pf_higher_asset_turnover"] = (turnover > turn_prev).astype(float)
+        tests["pf_higher_asset_turnover"] = _test_result(
+            turnover > turn_prev, turnover, turn_prev)
 
     for t in PIOTROSKI_TESTS:
         d[t] = tests.get(t, np.nan)
 
     test_cols = [t for t in PIOTROSKI_TESTS if t in tests]
     if test_cols:
-        # NaN where the prior-year comparison is unavailable (first year): treat as not-evaluable
+        # NaN tests are not evaluable; with none evaluable there is no score at all
         present = d[test_cols]
-        d["f_score"] = present.sum(axis=1, skipna=True)
+        d["f_score"] = present.sum(axis=1, skipna=True, min_count=1)
         d["f_tests_used"] = present.notna().sum(axis=1)
     else:
         d["f_score"] = np.nan
@@ -125,17 +148,46 @@ def compute_piotroski(df, by="ticker", date_col="date"):
     return d
 
 
+def scaled_f_score(score, tests_used=9):
+    """Passes rescaled to the 0-9 range; NaN when too few tests were evaluable."""
+    if pd.isna(score) or pd.isna(tests_used) or tests_used < MIN_F_TESTS:
+        return np.nan
+    return float(score) * 9.0 / float(tests_used)
+
+
+def f_score_text(score, tests_used=9):
+    """Table text: '7' when all nine tests ran, '5/8' when some could not."""
+    if pd.isna(score):
+        return "–"
+    if pd.isna(tests_used) or int(tests_used) >= 9:
+        return str(int(score))
+    return f"{int(score)}/{int(tests_used)}"
+
+
 def f_score_band(score, tests_used=9):
-    if pd.isna(score) or tests_used == 0:
+    scaled = scaled_f_score(score, tests_used)
+    if pd.isna(scaled):
         return "N/A"
-    if score >= 7:
+    if scaled >= 7:
         return "Strong"
-    if score >= 4:
+    if scaled >= 4:
         return "Moderate"
     return "Weak"
 
 
 # ---------------------------------------------------------------- Altman Z
+# Lenders and insurers run on borrowed money by design, so the formula's working
+# capital and liability ratios would read as distress for perfectly sound ones.
+FINANCIAL_SECTORS = {
+    "financial services", "financials", "financial", "banks", "banking", "insurance",
+}
+Z_NOTE_FINANCIAL = "Not applicable — Altman Z was not designed for banks and other financials"
+
+
+def is_financial_sector(sector) -> bool:
+    return isinstance(sector, str) and sector.strip().lower() in FINANCIAL_SECTORS
+
+
 def compute_altman_z(df):
     """
     Altman Z-Score (manufacturing/classic form):
@@ -149,7 +201,8 @@ def compute_altman_z(df):
     Needs: working_capital (or current_assets - current_liabilities),
            retained_earnings, ebit, market_cap, total_liabilities,
            total_assets, revenue.
-    Returns z_score (NaN if inputs missing) and z_band traffic light.
+    Returns z_score (NaN if inputs missing), z_band traffic light, and z_note
+    (why there is no score). Financial-sector rows are never scored.
     """
     d = df.copy()
 
@@ -182,6 +235,12 @@ def compute_altman_z(df):
 
     z = 1.2 * A + 1.4 * B + 3.3 * C + 0.6 * D + 1.0 * E
     d["z_score"] = z
+    d["z_note"] = ""
+    if "sector" in d.columns:
+        financial = d["sector"].map(is_financial_sector).astype(bool)
+        d["z_score"] = d["z_score"].mask(financial)
+        d.loc[financial, "z_note"] = Z_NOTE_FINANCIAL
+    d.loc[d["z_score"].isna() & (d["z_note"] == ""), "z_note"] = Z_BAND_TEXT["N/A"]
     d["z_band"] = d["z_score"].apply(z_band)
     return d
 
@@ -220,6 +279,12 @@ BENEISH_COEF = {
     "tata": 4.679,
     "lvgi": -0.327,
 }
+
+
+# What a missing index is replaced with: "no change since last year". The indices
+# are ratios centred on 1; only TATA (accruals / assets) is centred on 0. Using 0
+# for the ratios would drag M down and hide likely manipulators.
+BENEISH_NEUTRAL = {name: (0.0 if name == "tata" else 1.0) for name in BENEISH_INDICES}
 
 
 def _safe_div(n, d):
@@ -313,7 +378,7 @@ def compute_beneish(df, by="ticker", date_col="date", min_indices=4):
         col = f"m_{name}"
         present = d[col].notna()
         used = used + present.astype(int)
-        m = m + coef * d[col].fillna(0.0)
+        m = m + coef * d[col].fillna(BENEISH_NEUTRAL[name])
 
     d["m_indices_used"] = used
     d["m_score"] = np.where(used >= min_indices, m, np.nan)
@@ -344,14 +409,15 @@ def blend_with_quality(df, quality_col="quality_score",
                        f_weight=0.15, out_col="quality_plus"):
     """
     Optionally fold the F-Score into the Quality Score as a light tilt.
-    F-Score (0-9) is scaled to 0-100 and blended. Rows without an F-Score keep
-    their original quality score unchanged.
+    F-Score is scaled to 0-100 by the number of tests that could be run. Rows
+    without a usable F-Score keep their original quality score unchanged.
     """
     d = df.copy()
     if quality_col not in d.columns or "f_score" not in d.columns:
         d[out_col] = d.get(quality_col, np.nan)
         return d
-    f_scaled = (d["f_score"] / 9.0) * 100.0
+    tests = d["f_tests_used"] if "f_tests_used" in d.columns else pd.Series(9, index=d.index)
+    f_scaled = d["f_score"] / tests.where(tests >= MIN_F_TESTS) * 100.0
     blended = (1 - f_weight) * d[quality_col] + f_weight * f_scaled
-    d[out_col] = np.where(d["f_score"].notna(), blended, d[quality_col])
+    d[out_col] = np.where(f_scaled.notna(), blended, d[quality_col])
     return d

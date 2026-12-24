@@ -256,6 +256,33 @@ jobs:
           echo "::error::Could not push fundamentals after 5 attempts. Check Actions write permissions."
           exit 1
 
+      - name: Publish mobile data (rolling release)
+        # Release assets give the app one stable URL without adding a file to git
+        # history every day. Only full runs on the default branch are published.
+        if: >-
+          success()
+          && steps.opts.outputs.commit_csv == 'true'
+          && steps.opts.outputs.max_tickers == '0'
+          && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: mobile-data
+        run: |
+          set -euo pipefail
+          cd artifacts/mobile
+          # A blocked Yahoo fetch yields blank rows: keep yesterday's file instead.
+          jq -e '.n_stocks > 0 and .n_rated >= 0.8 * .n_stocks' universe_manifest.json || {
+            echo "::error::Too few rated stocks; mobile data not published."
+            exit 1
+          }
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "Mobile app data" --latest=false \
+            --notes "Replaced daily by the fundamentals workflow. Not a software release."
+          # Manifest last, so it never announces a file that is not there yet.
+          gh release upload "$TAG" universe.json.gz --clobber
+          gh release upload "$TAG" universe_manifest.json --clobber
+
       - name: Job summary
         if: always()
         run: |

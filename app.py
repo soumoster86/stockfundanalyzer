@@ -26,6 +26,7 @@ from src.data_freshness import (
 from src.enrich import build_history_panel, config_from_weights, enrich, is_tickers_only
 from src.governance import governance_template_csv, merge_governance
 from src.quality_score import (
+    CATEGORY_PRESETS,
     CATEGORY_TOOLTIPS,
     DEFAULT_CATEGORY_WEIGHTS,
     build_config,
@@ -530,52 +531,10 @@ st.sidebar.markdown("---")
 st.sidebar.subheader("⚖️ Scoring weights")
 preset = st.sidebar.selectbox(
     "Preset",
-    [
-        "Balanced (default)",
-        "Value tilt",
-        "Quality tilt",
-        "Growth tilt",
-        "Safety tilt",
-        "Custom",
-    ],
+    [*CATEGORY_PRESETS, "Custom"],
     help="Quickly bias the score toward a style.",
 )
-PRESETS = {
-    "Value tilt": {
-        "Valuation": 0.40,
-        "Profitability": 0.20,
-        "Financial Performance": 0.15,
-        "Financial Strength": 0.15,
-        "Shareholder Metrics": 0.10,
-    },
-    "Quality tilt": {
-        "Profitability": 0.40,
-        "Financial Strength": 0.25,
-        "Valuation": 0.15,
-        "Financial Performance": 0.15,
-        "Shareholder Metrics": 0.05,
-    },
-    "Growth tilt": {
-        "Financial Performance": 0.45,
-        "Profitability": 0.25,
-        "Valuation": 0.15,
-        "Financial Strength": 0.10,
-        "Shareholder Metrics": 0.05,
-    },
-    "Safety tilt": {
-        "Financial Strength": 0.40,
-        "Profitability": 0.25,
-        "Valuation": 0.15,
-        "Shareholder Metrics": 0.10,
-        "Financial Performance": 0.10,
-    },
-}
-if preset == "Balanced (default)":
-    base_weights = dict(DEFAULT_CATEGORY_WEIGHTS)
-elif preset in PRESETS:
-    base_weights = PRESETS[preset]
-else:
-    base_weights = dict(DEFAULT_CATEGORY_WEIGHTS)
+base_weights = CATEGORY_PRESETS.get(preset, DEFAULT_CATEGORY_WEIGHTS)
 
 weights = {}
 with st.sidebar.expander(

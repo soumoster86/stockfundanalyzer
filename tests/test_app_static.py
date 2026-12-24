@@ -22,6 +22,7 @@ SRC_MODULES = [
     "flag_lists",
     "governance",
     "institutional_scores",
+    "mobile_export",
     "model",
     "peers",
     "quality_score",
