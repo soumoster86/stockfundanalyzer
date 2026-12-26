@@ -26,6 +26,7 @@ from src.data_freshness import (
 from src.enrich import build_history_panel, config_from_weights, enrich, is_tickers_only
 from src.governance import governance_template_csv, merge_governance
 from src.quality_score import (
+    CATEGORY_PRESETS,
     CATEGORY_TOOLTIPS,
     DEFAULT_CATEGORY_WEIGHTS,
     build_config,
@@ -51,6 +52,7 @@ from ui.tabs import (
     render_watchlist,
 )
 from ui.theme import inject_global_css
+from ui.weights import seed_weight_sliders, slider_key
 
 # ---------------------------------------------------------------------------
 # Page config + auth
@@ -530,52 +532,10 @@ st.sidebar.markdown("---")
 st.sidebar.subheader("⚖️ Scoring weights")
 preset = st.sidebar.selectbox(
     "Preset",
-    [
-        "Balanced (default)",
-        "Value tilt",
-        "Quality tilt",
-        "Growth tilt",
-        "Safety tilt",
-        "Custom",
-    ],
+    [*CATEGORY_PRESETS, "Custom"],
     help="Quickly bias the score toward a style.",
 )
-PRESETS = {
-    "Value tilt": {
-        "Valuation": 0.40,
-        "Profitability": 0.20,
-        "Financial Performance": 0.15,
-        "Financial Strength": 0.15,
-        "Shareholder Metrics": 0.10,
-    },
-    "Quality tilt": {
-        "Profitability": 0.40,
-        "Financial Strength": 0.25,
-        "Valuation": 0.15,
-        "Financial Performance": 0.15,
-        "Shareholder Metrics": 0.05,
-    },
-    "Growth tilt": {
-        "Financial Performance": 0.45,
-        "Profitability": 0.25,
-        "Valuation": 0.15,
-        "Financial Strength": 0.10,
-        "Shareholder Metrics": 0.05,
-    },
-    "Safety tilt": {
-        "Financial Strength": 0.40,
-        "Profitability": 0.25,
-        "Valuation": 0.15,
-        "Shareholder Metrics": 0.10,
-        "Financial Performance": 0.10,
-    },
-}
-if preset == "Balanced (default)":
-    base_weights = dict(DEFAULT_CATEGORY_WEIGHTS)
-elif preset in PRESETS:
-    base_weights = PRESETS[preset]
-else:
-    base_weights = dict(DEFAULT_CATEGORY_WEIGHTS)
+seed_weight_sliders(st.session_state, preset)
 
 weights = {}
 with st.sidebar.expander(
@@ -589,10 +549,9 @@ with st.sidebar.expander(
             cat,
             0.0,
             1.0,
-            float(base_weights.get(cat, DEFAULT_CATEGORY_WEIGHTS[cat])),
-            0.05,
+            step=0.05,
             disabled=(preset != "Custom"),
-            key=f"w_{cat}",
+            key=slider_key(cat),
             help=CATEGORY_TOOLTIPS.get(cat),
         )
 total_w = sum(weights.values())

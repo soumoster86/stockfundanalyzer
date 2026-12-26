@@ -69,7 +69,7 @@ def render_report(data: pd.DataFrame, history_panel: pd.DataFrame, custom_config
     st.session_state["report_ticker"] = tk
     latest = data[data["ticker"] == tk].sort_values("date").iloc[-1]
 
-    qscore = float(latest["quality_score"]) if pd.notna(latest["quality_score"]) else 0.0
+    qscore = float(latest["quality_score"]) if pd.notna(latest["quality_score"]) else float("nan")
     q_label = score_label(qscore)
     n_flags = int(latest["red_flag_count"]) if pd.notna(latest.get("red_flag_count")) else 0
     fs = latest.get("f_score")
@@ -160,8 +160,8 @@ def render_report(data: pd.DataFrame, history_panel: pd.DataFrame, custom_config
             else:
                 c3.metric(
                     "Quality Score",
-                    f"{qscore:.1f}",
-                    q_label,
+                    f"{qscore:.1f}" if pd.notna(qscore) else "N/A",
+                    q_label if pd.notna(qscore) else None,
                     help=CONCEPT_TOOLTIPS["quality_score"],
                 )
             sector_txt = (
@@ -172,6 +172,9 @@ def render_report(data: pd.DataFrame, history_panel: pd.DataFrame, custom_config
                 f"Sector: **{sector_txt}** · Scored vs **{scored_vs}** · "
                 f"{peer_context_line(data, tk)}"
             )
+
+            if pd.isna(qscore):
+                st.caption("Not rated: too few metrics are available for a fair score.")
 
         # Compact key metrics
         key_metrics = [
@@ -224,7 +227,7 @@ def render_report(data: pd.DataFrame, history_panel: pd.DataFrame, custom_config
                 st.markdown(
                     score_card(
                         "Piotroski F-Score",
-                        f"{int(fs)} / 9",
+                        f"{int(fs)} / {ftu}",
                         f"{badge(f_band_lbl, f_band_lbl)}"
                         + (f" · {ftu}/9 tests" if ftu < 9 else ""),
                         accent=accent,
@@ -257,7 +260,8 @@ def render_report(data: pd.DataFrame, history_panel: pd.DataFrame, custom_config
                     score_card(
                         "Altman Z-Score",
                         "N/A",
-                        "Need balance-sheet fields (assets, EBIT, mkt cap)",
+                        latest.get("z_note")
+                        or "Need balance-sheet fields (assets, EBIT, mkt cap)",
                     ),
                     unsafe_allow_html=True,
                 )
@@ -405,7 +409,9 @@ def render_report(data: pd.DataFrame, history_panel: pd.DataFrame, custom_config
                 for c, v in cat_score_map.items():
                     vv = 0 if pd.isna(v) else float(v)
                     st.metric(
-                        CATEGORY_SHORT[c], f"{vv:.0f}", help=CATEGORY_TOOLTIPS.get(c)
+                        CATEGORY_SHORT[c],
+                        "N/A" if pd.isna(v) else f"{vv:.0f}",
+                        help=CATEGORY_TOOLTIPS.get(c),
                     )
                     st.markdown(
                         f'<div style="height:8px;background:#30363D;border-radius:4px;'

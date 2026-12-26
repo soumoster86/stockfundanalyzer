@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from src.institutional_scores import m_band, z_band
+from src.institutional_scores import f_score_text, m_band, z_band
 from src.quality_score import CONCEPT_TOOLTIPS, METRIC_CONFIG, score_label
 from src.red_flags import REASON_TEXT
 from ui.gauges import category_radar_svg
@@ -51,7 +51,9 @@ def _metric_table(sel: pd.DataFrame, metric_rows: dict[str, str]) -> pd.DataFram
                 colvals[label] = str(v)
             elif key == "revenue_growth":
                 colvals[label] = f"{float(v) * 100:.1f}"
-            elif key in ("red_flag_count", "f_score"):
+            elif key == "f_score":
+                colvals[label] = f_score_text(v, row.get("f_tests_used", 9))
+            elif key == "red_flag_count":
                 colvals[label] = str(int(v))
             else:
                 colvals[label] = f"{float(v):.2f}"

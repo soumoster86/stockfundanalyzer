@@ -20,6 +20,8 @@ import pandas as pd
 #                       "cheap" or "low leverage" -> rank it at the bottom
 #   missing_if_loss   = blank for loss-makers (Yahoo omits P/E when EPS < 0)
 #                       -> rank at the bottom instead of skipping the metric
+#   blank_means_zero  = the source omits the field when the company pays nothing
+#                       -> rank as 0. Any other blank is unknown and is skipped.
 # ---------------------------------------------------------------------------
 METRIC_CONFIG = {
     "Financial Performance": {
@@ -54,9 +56,9 @@ METRIC_CONFIG = {
     "Shareholder Metrics": {
         "weight": 0.10,
         "metrics": {
-            "dividend_yield":          {"direction": +1, "weight": 0.30},
+            "dividend_yield":          {"direction": +1, "weight": 0.30, "blank_means_zero": True},
             "dividend_growth":         {"direction": +1, "weight": 0.30},
-            "buyback_yield":           {"direction": +1, "weight": 0.20},
+            "buyback_yield":           {"direction": +1, "weight": 0.20, "blank_means_zero": True},
             "promoter_holding_change": {"direction": +1, "weight": 0.20},  # India-specific
         },
     },
@@ -100,11 +102,63 @@ def _rank_input(out: pd.DataFrame, metric: str, m_cfg: dict, group_keys: list) -
         peers_have_values = s.groupby(group_keys).transform("count") > 0
         invalid |= s.isna() & loss & peers_have_values
     worst = np.inf if m_cfg["direction"] < 0 else -np.inf
+    if m_cfg.get("blank_means_zero") and "market_cap" in out.columns:
+        # market_cap marks rows that carry market data at all; prior fiscal years
+        # don't, and their blanks really are unknown.
+        peers_have_values = s.groupby(group_keys).transform("count") > 0
+        zero = s.isna() & out["market_cap"].notna() & peers_have_values
+        if metric == "dividend_yield" and "dividend_growth" in out.columns:
+            # Dividends were paid this year, so the yield is unknown rather than 0
+            growth = pd.to_numeric(out["dividend_growth"], errors="coerce")
+            zero &= ~(growth > -1)
+        s = s.mask(zero, 0.0)
     return s.mask(invalid, worst)
 
 
 # Default category weights, exposed for UI defaults
 DEFAULT_CATEGORY_WEIGHTS = {cat: cfg["weight"] for cat, cfg in METRIC_CONFIG.items()}
+
+# Style presets offered by the app and shipped in the mobile JSON
+CATEGORY_PRESETS = {
+    "Balanced (default)": dict(DEFAULT_CATEGORY_WEIGHTS),
+    "Value tilt": {
+        "Valuation": 0.40,
+        "Profitability": 0.20,
+        "Financial Performance": 0.15,
+        "Financial Strength": 0.15,
+        "Shareholder Metrics": 0.10,
+    },
+    "Quality tilt": {
+        "Profitability": 0.40,
+        "Financial Strength": 0.25,
+        "Valuation": 0.15,
+        "Financial Performance": 0.15,
+        "Shareholder Metrics": 0.05,
+    },
+    "Growth tilt": {
+        "Financial Performance": 0.45,
+        "Profitability": 0.25,
+        "Valuation": 0.15,
+        "Financial Strength": 0.10,
+        "Shareholder Metrics": 0.05,
+    },
+    "Safety tilt": {
+        "Financial Strength": 0.40,
+        "Profitability": 0.25,
+        "Valuation": 0.15,
+        "Shareholder Metrics": 0.10,
+        "Financial Performance": 0.10,
+    },
+}
+
+# A score needs at least this share of the metrics the universe has data for.
+# Skipping blanks is fair for a few gaps, but two lucky metrics must not top the list.
+MIN_METRIC_COVERAGE = 0.5
+
+
+def category_score_col(category: str) -> str:
+    """Column holding a category's 0-100 score."""
+    return f"{category.replace(' ', '_').lower()}_score"
 
 
 def build_config(category_weights=None, base_config=METRIC_CONFIG):
@@ -125,6 +179,13 @@ def build_config(category_weights=None, base_config=METRIC_CONFIG):
 
 
 
+def _weighted_mean(values: pd.DataFrame, weights: dict) -> pd.Series:
+    """Row-wise weighted mean over the non-missing columns; NaN if none count."""
+    w = pd.Series(weights, dtype=float)
+    total = values.notna().mul(w).sum(axis=1)
+    return values.mul(w).sum(axis=1) / total.where(total > 0)
+
+
 def compute_quality_score(
     df: pd.DataFrame,
     group_cols=("date",),          # add 'sector' to rank within sector+date
@@ -136,6 +197,11 @@ def compute_quality_score(
       _pct_<metric>     (0-1)    direction-adjusted percentile for each metric
       <category>_score  (0-100)  for each category
       quality_score     (0-100)  composite
+      quality_coverage  (0-1)    share of the usable metrics this row had
+
+    A missing metric is skipped and the remaining weights are renormalized for
+    that row, so gaps in the data are neither rewarded nor punished. Rows below
+    MIN_METRIC_COVERAGE get no quality_score (NaN).
 
     Normalization is done per group (e.g. per date, or per date+sector) so
     scores are relative to peers at the same point in time. If a (date, sector)
@@ -169,8 +235,9 @@ def compute_quality_score(
             effective_groups = ["_grp_key"]
 
     category_scores = {}
+    pct_cols = []
     for cat, cat_cfg in config.items():
-        metric_norm_cols = []
+        weights = {}
         for metric, m_cfg in cat_cfg["metrics"].items():
             if metric not in out.columns:
                 continue
@@ -183,35 +250,35 @@ def compute_quality_score(
                 ranked = 1.0 - ranked
             # retain the raw percentile for explainability
             out[f"_pct_{metric}"] = ranked
-            col = f"_norm_{metric}"
-            out[col] = ranked * m_cfg["weight"]
-            metric_norm_cols.append(col)
+            weights[f"_pct_{metric}"] = m_cfg["weight"]
 
-        if metric_norm_cols:
-            # renormalize weights for available metrics, then 0-100
-            total_w = sum(
-                config[cat]["metrics"][c.replace("_norm_", "")]["weight"]
-                for c in metric_norm_cols
-            )
-            cat_score = out[metric_norm_cols].sum(axis=1) / total_w * 100.0
-            out[f"{cat.replace(' ', '_').lower()}_score"] = cat_score
+        if weights:
+            cat_score = _weighted_mean(out[list(weights)], weights) * 100.0
+            out[category_score_col(cat)] = cat_score
             category_scores[cat] = cat_score
+            pct_cols.extend(weights)
 
     # Composite using category weights
-    comp = pd.Series(0.0, index=out.index)
-    total_cat_w = 0.0
-    for cat, score in category_scores.items():
-        w = config[cat]["weight"]
-        comp = comp.add(score * w, fill_value=0.0)
-        total_cat_w += w
-    out["quality_score"] = comp / total_cat_w if total_cat_w else np.nan
+    if category_scores:
+        out["quality_score"] = _weighted_mean(
+            pd.DataFrame(category_scores),
+            {cat: config[cat]["weight"] for cat in category_scores},
+        )
+        ranked_metrics = out[pct_cols].notna()
+        usable = int(ranked_metrics.any().sum())
+        out["quality_coverage"] = ranked_metrics.sum(axis=1) / usable if usable else 0.0
+        out["quality_score"] = out["quality_score"].where(
+            out["quality_coverage"] >= MIN_METRIC_COVERAGE
+        )
+    else:
+        out["quality_score"] = np.nan
+        out["quality_coverage"] = 0.0
 
     # record how each row was ranked (for transparency)
     out["scored_vs"] = "sector peers" if used_sector else "all stocks (by date)"
 
     # cleanup temp cols (keep _pct_ for explainability)
-    drop = [c for c in out.columns if c.startswith("_norm_")] + (["_grp_key"] if "_grp_key" in out.columns else [])
-    out = out.drop(columns=drop)
+    out = out.drop(columns=["_grp_key"], errors="ignore")
     return out
 
 

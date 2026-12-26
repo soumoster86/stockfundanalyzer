@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from src.institutional_scores import f_score_text
 from src.market_buckets import filter_by_bucket
 from src.quality_score import CONCEPT_TOOLTIPS, METRIC_TOOLTIPS
 from src.ranking import rank_universe
@@ -386,9 +387,8 @@ def render_ranking(data: pd.DataFrame) -> None:
             pd.to_numeric(disp["revenue_growth"], errors="coerce") * 100.0
         )
     if "f_score" in disp.columns:
-        disp["f_score"] = disp["f_score"].apply(
-            lambda x: f"{int(x)}" if pd.notna(x) else "–"
-        )
+        tests_used = view["f_tests_used"] if "f_tests_used" in view.columns else [9] * len(view)
+        disp["f_score"] = [f_score_text(s, n) for s, n in zip(disp["f_score"], tests_used)]
     if "z_band" in disp.columns:
         disp["z_band"] = disp["z_band"].map(lambda x: band_text(x, "z"))
     if "m_band" in disp.columns:

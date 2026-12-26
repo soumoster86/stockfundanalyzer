@@ -22,6 +22,7 @@ SRC_MODULES = [
     "flag_lists",
     "governance",
     "institutional_scores",
+    "mobile_export",
     "model",
     "peers",
     "quality_score",
@@ -36,6 +37,7 @@ SRC_MODULES = [
 UI_PY = [
     UI / "gauges.py",
     UI / "theme.py",
+    UI / "weights.py",
     UI / "tabs" / "report.py",
     UI / "tabs" / "ranking.py",
     UI / "tabs" / "compare.py",

@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from src.alerts import alert_summary, evaluate_watchlist_alerts
+from src.institutional_scores import f_score_text
 from src.quality_score import CONCEPT_TOOLTIPS, score_label
 from src.watchlist import (
     ERROR_KEY,
@@ -279,9 +280,8 @@ def _render_portfolio(data: pd.DataFrame, wl: list[str], summary: dict) -> None:
             lambda x: "⚠️ Review" if bool(x) else "✓ OK"
         )
     if "f_score" in disp.columns:
-        disp["f_score"] = disp["f_score"].apply(
-            lambda x: f"{int(x)}" if pd.notna(x) else "–"
-        )
+        tests_used = sub["f_tests_used"] if "f_tests_used" in sub.columns else [9] * len(sub)
+        disp["f_score"] = [f_score_text(s, n) for s, n in zip(disp["f_score"], tests_used)]
 
     colcfg = {
         "ticker": st.column_config.TextColumn("Ticker", width="small"),
