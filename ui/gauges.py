@@ -78,7 +78,14 @@ def category_radar_svg(scores: dict, color: str = "#1D9E75", size: int = 320) ->
 
 def quality_gauge_svg(score: float) -> str:
     """Semicircular gauge SVG for a 0-100 score."""
-    score = max(0.0, min(100.0, float(score) if score is not None and not pd.isna(score) else 0.0))
+    if score is None or pd.isna(score):
+        return """
+    <svg viewBox="0 0 200 130" width="220" height="143">
+      <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#3a3a3a" stroke-width="14" stroke-linecap="round"/>
+      <text x="100" y="92" text-anchor="middle" font-size="30" font-weight="600" fill="#888">N/A</text>
+      <text x="100" y="115" text-anchor="middle" font-size="14" fill="#888">Not rated</text>
+    </svg>"""
+    score = max(0.0, min(100.0, float(score)))
     if score >= 65:
         color = "#1D9E75"
     elif score >= 50:

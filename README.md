@@ -74,6 +74,12 @@ split), negative equity (D/E and ROE meaningless), P/E above 200, margins above
 a "verify manually" warning and can be filtered out in the ranking via the
 **Data** filter.
 
+**Missing values are skipped, not punished:** a metric with no data is left out
+and the remaining weights are renormalized for that stock. A stock with fewer
+than half of the usable metrics is left unrated (N/A) instead of scoring near
+zero. One exception: a blank dividend or buyback yield counts as 0 when the row
+has market data, because Yahoo omits those fields for companies that pay nothing.
+
 **Broken values rank worst, not best:** for lower-is-better metrics a naive
 inverted rank would make a negative P/E, P/B, EV/EBITDA or D/E look like the
 cheapest / least-levered stock. The scorer instead ranks negative values at the
@@ -316,6 +322,28 @@ Partial / smoke:
 python -m src.fetch_fundamentals --in stocks.csv --out fundamentals.csv --max-tickers 50
 ```
 
+### Mobile data file
+
+`scripts/rescore.py` also writes `artifacts/mobile/`:
+
+- `universe.json.gz` — every stock's scores, flags, metrics and percentiles, plus
+  the labels and weight presets needed to show and re-weight them
+- `universe_manifest.json` — timestamp, size and SHA-256, for a cheap update check
+
+Full daily runs on the default branch publish both to a rolling GitHub release
+named `mobile-data`, so the URLs never change:
+
+```
+https://github.com/<owner>/<repo>/releases/download/mobile-data/universe_manifest.json
+https://github.com/<owner>/<repo>/releases/download/mobile-data/universe.json.gz
+```
+
+Clients should fetch the manifest first, download the data only when `sha256`
+changed, and check the hash afterwards. If it doesn't match, the two files were
+being replaced at that moment: keep the old copy and retry later. Publishing is
+skipped when fewer than 80% of stocks could be rated. The format and the
+re-weighting formula are documented in `src/mobile_export.py`.
+
 ### Log pipeline runs to Supabase
 
 1. In Supabase SQL editor, run `sql/pipeline_runs_supabase.sql`.
@@ -381,18 +409,23 @@ in `src/institutional_scores.py`:
 **Piotroski F-Score (0–9)** — nine binary financial-health tests: positive net
 income, positive operating cash flow, ROA improvement, clean accruals, lower
 leverage, better current ratio, no dilution, better gross margin, better asset
-turnover. 7–9 strong, 4–6 moderate, 0–3 weak. Shown on the Single Stock Report
+turnover. 7–9 strong, 4–6 moderate, 0–3 weak. Tests with missing inputs are "not
+evaluable" rather than failed: the band is based on the share of evaluable tests
+passed, and needs at least five of them. Shown on the Single Stock Report
 (with a test-by-test breakdown) and as an "F" column in the ranking. A light
 15% blend feeds a `quality_plus` column without overwriting the base score.
 
 **Altman Z-Score** — bankruptcy-risk formula, especially useful for small caps
 and cyclicals. Traffic light: 🟢 > 3 safe · 🟡 1.8–3 grey zone · 🔴 < 1.8
-distress. Shown on the Report and as a "Z" column in the ranking.
+distress. Shown on the Report and as a "Z" column in the ranking. Not calculated
+for the financial sector (banks, lenders, insurers), where the formula doesn't
+apply.
 
 **Beneish M-Score** — earnings-manipulation model (up to 8 indices: DSRI, GMI,
 AQI, SGI, DEPI, SGAI, TATA, LVGI). 🟢 M ≤ −2.22 unlikely · 🟡 grey ·
 🔴 M > −1.78 likely manipulator. Needs multi-year receivables/revenue/margins;
-total assets improves the accruals term. Shown on the Report and as an "M"
+total assets improves the accruals term. A missing index is set to its neutral
+value (1, or 0 for accruals), and at least four are required. Shown on the Report and as an "M"
 column in the ranking.
 
 **Data note:** the F-Score computes ~7/9 tests from the original fetch; the

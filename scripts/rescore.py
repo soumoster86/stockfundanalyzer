@@ -2,7 +2,8 @@
 """
 Offline / CI re-score job
 ------------------------
-Scores a fundamentals panel and writes ranked CSV + summary JSON.
+Scores a fundamentals panel and writes ranked CSV + summary JSON, plus the
+mobile app's data file and manifest under <out-dir>/mobile/.
 
 Used by GitHub Actions monthly schedule and for local batch runs:
 
@@ -29,8 +30,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.enrich import enrich  # noqa: E402
+from src.mobile_export import build_universe, write_universe  # noqa: E402
 from src.ranking import rank_universe  # noqa: E402
 from src.schema import prepare_panel  # noqa: E402
+
+FLAG_PENALTY = 5.0  # composite points lost per red flag
 
 
 def main(argv=None) -> int:
@@ -57,9 +61,10 @@ def main(argv=None) -> int:
         return 2
 
     scored = enrich(prepared, use_sector=args.use_sector)
-    ranked = rank_universe(scored, w_quality=1.0, w_ml=0.0)
+    ranked = rank_universe(scored, w_quality=1.0, w_ml=0.0, flag_penalty=FLAG_PENALTY)
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    now = datetime.now(timezone.utc)
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
     ranked_path = out_dir / f"rankings_{stamp}.csv"
     latest_path = out_dir / "rankings_latest.csv"
     summary_path = out_dir / "score_summary.json"
@@ -91,6 +96,13 @@ def main(argv=None) -> int:
     }
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
+    universe = build_universe(
+        ranked, use_sector=args.use_sector, flag_penalty=FLAG_PENALTY, generated_at=now
+    )
+    data_path, manifest_path = write_universe(universe, out_dir / "mobile")
+
+    print(f"Wrote {data_path} ({data_path.stat().st_size / 1024:.0f} KB)")
+    print(f"Wrote {manifest_path}")
     print(f"Wrote {ranked_path}")
     print(f"Wrote {latest_path}")
     print(f"Wrote {summary_path}")

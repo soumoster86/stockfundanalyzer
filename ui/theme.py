@@ -920,9 +920,9 @@ def render_f_score_breakdown(
 
     head_l, head_r = st.columns([1, 3])
     with head_l:
-        st.metric("Tests passed", f"{passed} / 9")
+        st.metric("Tests passed", f"{passed} / {n_ok + n_bad}")
     with head_r:
-        st.progress(min(1.0, passed / 9.0))
+        st.progress(min(1.0, passed / max(1, n_ok + n_bad)))
         note = ""
         if tests_used is not None and int(tests_used) < 9:
             note = f"{int(tests_used)}/9 evaluable · "

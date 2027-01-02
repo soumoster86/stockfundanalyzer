@@ -42,3 +42,5 @@ jobs:
           python scripts/rescore.py --in demo_data.csv --out-dir artifacts
           test -f artifacts/rankings_latest.csv
           test -f artifacts/score_summary.json
+          test -f artifacts/mobile/universe.json.gz
+          test -f artifacts/mobile/universe_manifest.json

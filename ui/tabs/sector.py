@@ -29,7 +29,8 @@ def render_sector(data: pd.DataFrame) -> None:
             "Avg red flags": grp["red_flag_count"].mean(),
         }
     ).reset_index()
-    idx = grp["quality_score"].idxmax()
+    rated = sec_ranked.dropna(subset=["quality_score"])
+    idx = rated.groupby("sector")["quality_score"].idxmax()
     best = sec_ranked.loc[idx, ["sector", "ticker"]].copy()
     best["ticker"] = best["ticker"].str.replace(".NS", "", regex=False)
     summary = summary.merge(best, on="sector", how="left").rename(

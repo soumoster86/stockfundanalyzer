@@ -10,7 +10,14 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from src.institutional_scores import M_BAND_TEXT, Z_BAND_TEXT, f_score_band, m_band, z_band
+from src.institutional_scores import (
+    M_BAND_TEXT,
+    Z_BAND_TEXT,
+    f_score_band,
+    f_score_text,
+    m_band,
+    z_band,
+)
 from src.quality_score import METRIC_CONFIG, explain_score, explanation_sentence, score_label
 from src.red_flags import REASON_TEXT
 
@@ -66,7 +73,7 @@ def build_research_note(
     lines += [
         f"| Quality score | {q_f:.1f} ({q_lbl}) |" if pd.notna(q) else "| Quality score | — |",
         f"| Red flags | {n_flags} |",
-        f"| Piotroski F | {int(fs) if pd.notna(fs) else '—'} ({f_lbl}) |",
+        f"| Piotroski F | {f_score_text(fs, ftu)} ({f_lbl}) |",
         f"| Altman Z | {float(zs):.2f} ({zb}) |" if pd.notna(zs) else f"| Altman Z | — ({zb or 'N/A'}) |",
         f"| Beneish M | {float(ms):.2f} ({mb}) |" if pd.notna(ms) else f"| Beneish M | — ({mb or 'N/A'}) |",
         "",
@@ -131,7 +138,8 @@ def build_research_note(
     # Institutional notes
     lines += ["## Institutional scores", ""]
     if zb and zb in Z_BAND_TEXT:
-        lines.append(f"- **Altman Z:** {Z_BAND_TEXT[zb]}")
+        z_note = latest.get("z_note") if zb == "N/A" else None
+        lines.append(f"- **Altman Z:** {z_note or Z_BAND_TEXT[zb]}")
     if mb and mb in M_BAND_TEXT:
         lines.append(f"- **Beneish M:** {M_BAND_TEXT[mb]}")
     lines.append("")

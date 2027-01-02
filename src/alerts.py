@@ -11,11 +11,13 @@ from typing import Any
 
 import pandas as pd
 
+from src.institutional_scores import scaled_f_score
+
 # Default thresholds (tunable by callers)
 DEFAULT_RULES: dict[str, Any] = {
     "min_quality": 50.0,       # alert if quality below this
     "max_red_flags": 0,        # alert if red_flag_count > this
-    "max_f_score_low": 3,      # alert if F-score <= this (when tests used)
+    "max_f_score_low": 3,      # alert if F-score (rescaled to 0-9) <= this
     "min_f_tests": 5,          # only F-alert when enough tests populated
     "z_risk_bands": ("Red",),  # Altman distress
     "m_risk_bands": ("Red",),  # Beneish likely manipulator
@@ -88,7 +90,7 @@ def evaluate_ticker_alerts(
         pd.notna(fs)
         and pd.notna(ftu)
         and int(ftu) >= int(r["min_f_tests"])
-        and float(fs) <= float(r["max_f_score_low"])
+        and scaled_f_score(fs, ftu) <= float(r["max_f_score_low"])
     ):
         out.append(
             {
